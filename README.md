@@ -1,0 +1,37 @@
+# FullView Cam
+
+A lightweight native macOS app for viewing the **complete, uncropped sensor output** of any webcam — built-in, USB/UVC, Continuity Camera, or Desk View.
+
+## Features
+
+- **True uncropped view**: Uses `AVCaptureVideoPreviewLayer` with `.resizeAspect` and zero software cropping or scaling.
+- **Sensor format explorer**: Lists every format exposed by the camera (pixel dimensions, aspect ratio, megapixels, FPS range, pixel format FourCC) and auto-highlights **`MAX`** (largest pixel area), **`TALLEST`**, and **`WIDEST`** modes so you can spot when a 4:3/3:2 mode reveals more vertical space than 16:9.
+- **Crop comparison overlay**: Toggle `16:9`, `16:10`, `3:2`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`, or `21:9` guides directly on the live feed to see the exact percentage and pixels hidden by standard crops.
+- **System effect detection**: Detects active macOS Center Stage, Portrait Effect, Studio Light, and Background Replacement — and lets you turn Center Stage off directly (handing control back to Control Center on quit).
+- **Live ground-truth diagnostics**: Displays actual delivered `CVPixelBuffer` dimensions, FourCC, and measured FPS alongside the requested format.
+- **Raw uncropped snapshots**: Save full-resolution PNG (`⌘S`) or copy to clipboard (`⇧⌘C`).
+- **Window sizing**: Fit window to the camera's exact aspect ratio (`⇧⌘F`), resize to 100% native pixels (`⌘1`), or enter Full Screen.
+
+## Build & Run
+
+```bash
+chmod +x build.sh
+./build.sh
+open "FullView Cam.app"
+```
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `⌘E` | Select max sensor area format |
+| `⌘R` | Refresh connected cameras |
+| `⌘S` | Save uncropped snapshot (PNG) |
+| `⇧⌘C` | Copy frame to clipboard |
+| `⇧⌘F` | Fit window to exact aspect ratio |
+| `⌘1` | 100% native pixel size |
+| `⌘I` | Toggle inspector sidebar |
+| `⌘\` | Toggle floating HUD |
+| `⇧⌘B` | Toggle sensor edge border & brackets |
+| `⇧⌘G` | Toggle rule-of-thirds grid & crosshair |
+| `⇧⌘M` | Mirror preview horizontally |

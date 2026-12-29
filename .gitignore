@@ -1,0 +1,4 @@
+.build_cache/
+.build_tmp/
+*.app/
+.DS_Store
