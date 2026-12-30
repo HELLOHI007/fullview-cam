@@ -201,9 +201,12 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                // Uncropped badge
-                let isCroppedBySystem = camera.effectState.centerStageActive || camera.isDeliveredDimensionMismatch
-                Text(isCroppedBySystem ? "SYSTEM CROP" : "FULL · NO CROP")
+                // Honest crop status badge
+                let csActive = camera.effectState.centerStageActive
+                let dimMismatch = camera.isDeliveredDimensionMismatch
+                let isCroppedBySystem = csActive || dimMismatch
+                let badgeText = csActive ? "OS CROP (CS)" : (dimMismatch ? "OS SCALED" : "NO APP CROP")
+                Text(badgeText)
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(isCroppedBySystem ? Color.orange : Color(red: 0.35, green: 0.96, blue: 0.65))
                     .padding(.horizontal, 6)
@@ -314,14 +317,19 @@ struct ContentView: View {
                 .font(.system(size: 12))
 
             if camera.effectState.centerStageActive {
-                Text("Center Stage is active and may zoom/crop the sensor view.")
-                    .font(.system(size: 11.5, weight: .medium))
-                Button("Disable Center Stage") {
-                    camera.setCenterStageEnabled(false)
+                if camera.effectState.centerStageControlMode == .app && !camera.effectState.centerStageEnabled {
+                    Text("macOS still reports Center Stage active upstream. This app displays the full exposed stream, but macOS blocks raw sensor access.")
+                        .font(.system(size: 11.5, weight: .medium))
+                } else {
+                    Text("Center Stage is active upstream in macOS and may crop/pan inside the exposed stream.")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Button("Lock Off (App)") {
+                        camera.setCenterStageEnabled(false)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .controlSize(.small)
             } else if camera.isDeliveredDimensionMismatch, let active = camera.activeFormatInfo {
                 Text("Format is \(active.resolutionLabel), but delivered frames are \(camera.liveStats.resolutionLabel).")
                     .font(.system(size: 11.5, weight: .medium))
@@ -516,16 +524,20 @@ struct InspectorView: View {
                         .foregroundStyle(camera.effectState.centerStageActive ? .orange : .secondary)
                 }
 
-                if camera.activeFormatInfo?.supportsCenterStage == true || camera.effectState.centerStageEnabled {
+                if camera.activeFormatInfo?.supportsCenterStage == true || camera.effectState.centerStageEnabled || camera.effectState.centerStageControlMode != .user {
                     HStack(spacing: 6) {
-                        Button(camera.effectState.centerStageEnabled ? "Turn Off" : "Turn On") {
-                            camera.setCenterStageEnabled(!camera.effectState.centerStageEnabled)
+                        Button(camera.effectState.centerStageEnabled || camera.effectState.centerStageControlMode == .user ? "Lock Off (App)" : "Allow Center Stage") {
+                            if camera.effectState.centerStageEnabled || camera.effectState.centerStageControlMode == .user {
+                                camera.setCenterStageEnabled(false)
+                            } else {
+                                camera.setCenterStageEnabled(true)
+                            }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
 
                         if camera.effectState.centerStageControlMode != .user {
-                            Button("Hand to Control Center") {
+                            Button("Use Control Center") {
                                 camera.releaseCenterStageToControlCenter()
                             }
                             .buttonStyle(.plain)
@@ -533,6 +545,14 @@ struct InspectorView: View {
                             .foregroundStyle(.secondary)
                         }
                     }
+                }
+
+                if camera.hasOnlyCenterStageVirtualFormats {
+                    Text("macOS only exposes processed Center Stage-capable streams for this camera — no raw sensor feed is available to third-party apps via AVFoundation or CoreMediaIO.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
                 }
 
                 let otherEffects: [(String, Bool)] = [
@@ -798,6 +818,10 @@ struct InspectorView: View {
                 diagnosticRow("Pixel format", "\(camera.liveStats.fourCC) (\(CameraFormatting.pixelFormatFriendlyName(camera.liveStats.fourCC)))")
                 diagnosticRow("Measured FPS", camera.liveStats.measuredFPS > 0 ? String(format: "%.2f fps", camera.liveStats.measuredFPS) : "—")
                 diagnosticRow("Effect control", camera.effectState.controlModeLabel)
+                diagnosticRow("Center Stage active", camera.effectState.centerStageActive ? "Yes (upstream)" : "No", highlight: camera.effectState.centerStageActive ? .orange : Color(red: 0.45, green: 1.0, blue: 0.72))
+                if camera.hasOnlyCenterStageVirtualFormats {
+                    diagnosticRow("Raw sensor feed", "Not exposed by macOS", highlight: .orange)
+                }
             }
             .padding(9)
             .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))

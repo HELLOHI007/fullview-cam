@@ -1,6 +1,12 @@
 # FullView Cam
 
-A lightweight native macOS app for viewing the **complete, uncropped sensor output** of any webcam — built-in, USB/UVC, Continuity Camera, or Desk View.
+A lightweight native macOS app for viewing the **widest uncropped video stream macOS exposes** for any webcam — built-in, USB/UVC, Continuity Camera, or Desk View.
+
+> **Important macOS hardware limitation (Center Stage cameras)**
+>
+> On Apple Silicon Macs with a built-in 12MP Center Stage webcam (e.g., M4 MacBook Air/Pro), **macOS does not expose the raw 12MP sensor to any third-party app** — neither through `AVFoundation` nor through public `CoreMediaIO`. Apple's system camera pipeline sits upstream and only exposes pre-processed `420v` streams (e.g., `1552×1552`, `1760×1328`, `1920×1080`, `1328×1760`, `1080×1920`, `1280×720`, `640×480` on M4 MacBook Air, with `availableRawPhotoPixelFormatTypes == []`).
+>
+> FullView Cam locks `centerStageControlMode = .app` with `isCenterStageEnabled = false` by default (restoring Control Center on quit) to stop dynamic tracking/zooming where macOS honors it, applies zero app-side cropping, and reports truthfully when macOS still flags Center Stage as active upstream.
 
 ## Features
 

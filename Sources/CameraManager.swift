@@ -121,6 +121,7 @@ final class CameraManager: ObservableObject {
     @Published var formatSortMode: FormatSortMode = .maxArea
     @Published var showAllPixelFormats = false
     @Published var autoHideHUD = false
+    @Published var lockCenterStageOff = true
 
     private var didOverrideCenterStageMode = false
     private var effectsTimer: Timer?
@@ -235,6 +236,10 @@ final class CameraManager: ObservableObject {
         return active.width != liveStats.width || active.height != liveStats.height
     }
 
+    var hasOnlyCenterStageVirtualFormats: Bool {
+        !allFormats.isEmpty && allFormats.allSatisfy { $0.supportsCenterStage }
+    }
+
     var currentDeviceInfo: CameraDeviceInfo? {
         devices.first { $0.id == selectedDeviceID }
     }
@@ -260,6 +265,9 @@ final class CameraManager: ObservableObject {
 
         switch status {
         case .authorized:
+            if lockCenterStageOff {
+                applyCenterStageAppLock(enabled: false, silent: true)
+            }
             refreshDevices(autoStart: true)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
@@ -267,6 +275,9 @@ final class CameraManager: ObservableObject {
                     guard let self else { return }
                     self.authorizationStatus = granted ? .authorized : .denied
                     if granted {
+                        if self.lockCenterStageOff {
+                            self.applyCenterStageAppLock(enabled: false, silent: true)
+                        }
                         self.refreshDevices(autoStart: true)
                     }
                 }
@@ -530,17 +541,25 @@ final class CameraManager: ObservableObject {
 
     // MARK: - Center Stage & macOS Video Effects
 
-    func setCenterStageEnabled(_ enabled: Bool) {
-        AVCaptureDevice.centerStageControlMode = .cooperative
+    func applyCenterStageAppLock(enabled: Bool, silent: Bool = false) {
+        AVCaptureDevice.centerStageControlMode = .app
         didOverrideCenterStageMode = true
         AVCaptureDevice.isCenterStageEnabled = enabled
+        lockCenterStageOff = !enabled
         refreshEffectState()
-        showToast(enabled ? "Center Stage enabled" : "Center Stage disabled — showing uncropped view")
+        if !silent {
+            showToast(enabled ? "Center Stage enabled (App lock)" : "Requested Center Stage OFF (App lock)")
+        }
+    }
+
+    func setCenterStageEnabled(_ enabled: Bool) {
+        applyCenterStageAppLock(enabled: enabled, silent: false)
     }
 
     func releaseCenterStageToControlCenter() {
         AVCaptureDevice.centerStageControlMode = .user
         didOverrideCenterStageMode = false
+        lockCenterStageOff = false
         refreshEffectState()
         showToast("Center Stage returned to Control Center")
     }
