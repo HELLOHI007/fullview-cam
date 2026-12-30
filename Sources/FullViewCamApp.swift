@@ -99,6 +99,9 @@ struct FullViewCamApp: App {
                 Toggle("Show Floating HUD", isOn: $showHUD)
                     .keyboardShortcut("\\", modifiers: .command)
 
+                Toggle("Sensor Privacy Map", isOn: $camera.showSensorMap)
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+
                 Divider()
 
                 Toggle("Sensor Edge Border & Brackets", isOn: $camera.showSensorBorder)

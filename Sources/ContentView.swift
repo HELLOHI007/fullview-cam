@@ -38,6 +38,9 @@ struct ContentView: View {
                 if camera.authorizationStatus == .authorized {
                     if camera.devices.isEmpty {
                         emptyCameraState
+                    } else if camera.showSensorMap {
+                        SensorMapView(camera: camera)
+                            .ignoresSafeArea()
                     } else {
                         CameraPreviewRepresentable(
                             session: camera.session,
@@ -62,7 +65,7 @@ struct ContentView: View {
                             .padding(.top, 14)
                             .padding(.horizontal, 14)
 
-                        if !camera.effectState.activeEffectsSummary.isEmpty || camera.isDeliveredDimensionMismatch {
+                        if !camera.showSensorMap && (!camera.effectState.activeEffectsSummary.isEmpty || camera.isDeliveredDimensionMismatch) {
                             warningBanner
                                 .padding(.horizontal, 14)
                         }
@@ -218,6 +221,16 @@ struct ContentView: View {
             }
 
             Spacer(minLength: 6)
+
+            // Live / Sensor Map mode switch
+            Picker("", selection: $camera.showSensorMap) {
+                Text("Live").tag(false)
+                Text("Sensor Map").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .labelsHidden()
+            .frame(width: 148)
 
             // Quick action icon buttons
             HStack(spacing: 4) {

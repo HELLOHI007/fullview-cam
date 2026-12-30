@@ -10,7 +10,11 @@ A lightweight native macOS app for viewing the **widest uncropped video stream m
 
 ## Features
 
-- **True uncropped view**: Uses `AVCaptureVideoPreviewLayer` with `.resizeAspect` and zero software cropping or scaling.
+- **Sensor Privacy Map (reconstruct visible FOV)**:
+  - **Sweep Formats**: Automatically cycles through the largest resolution of each aspect ratio (`1:1`, `4:3`, `16:9`, `3:4`, `9:16`, etc.) with Center Stage off and aligns their exact footprints onto a single canvas.
+  - **Center Stage Pan Map**: Turns Center Stage ON and uses `Vision` person segmentation (`VNGeneratePersonSegmentationRequest`) + corner ZNCC matching + upright RANSAC similarity alignment to stitch newly revealed background pixels as you move around and steer Center Stage's pan/zoom window.
+  - Exports the stitched map as PNG (`Save Map PNG`) and shows a live green crop box moving inside the revealed area.
+- **Guaranteed no app-side cropping**: Uses `AVCaptureVideoPreviewLayer` with `.resizeAspect` and zero software cropping or scaling.
 - **Sensor format explorer**: Lists every format exposed by the camera (pixel dimensions, aspect ratio, megapixels, FPS range, pixel format FourCC) and auto-highlights **`MAX`** (largest pixel area), **`TALLEST`**, and **`WIDEST`** modes so you can spot when a 4:3/3:2 mode reveals more vertical space than 16:9.
 - **Crop comparison overlay**: Toggle `16:9`, `16:10`, `3:2`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`, or `21:9` guides directly on the live feed to see the exact percentage and pixels hidden by standard crops.
 - **System effect detection**: Detects active macOS Center Stage, Portrait Effect, Studio Light, and Background Replacement — and lets you turn Center Stage off directly (handing control back to Control Center on quit).

@@ -28,10 +28,13 @@ swiftc \
     -framework CoreMedia \
     -framework CoreVideo \
     -framework CoreImage \
+    -framework Vision \
     -framework UniformTypeIdentifiers \
     "$ROOT_DIR/Sources/Models.swift" \
+    "$ROOT_DIR/Sources/SensorMapStitcher.swift" \
     "$ROOT_DIR/Sources/CameraManager.swift" \
     "$ROOT_DIR/Sources/CameraPreviewView.swift" \
+    "$ROOT_DIR/Sources/SensorMapView.swift" \
     "$ROOT_DIR/Sources/ContentView.swift" \
     "$ROOT_DIR/Sources/FullViewCamApp.swift" \
     -o "$MACOS_DIR/FullViewCam"

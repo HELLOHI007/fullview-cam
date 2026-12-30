@@ -16,9 +16,14 @@ private final class SampleBufferReceiver: NSObject, AVCaptureVideoDataOutputSamp
     private var lastReportTime: CFAbsoluteTime = 0
     private var measuredFPS: Double = 0
     private let onStats: @Sendable (LiveFrameStats) -> Void
+    private let onFrame: @Sendable (CVPixelBuffer) -> Void
 
-    init(onStats: @escaping @Sendable (LiveFrameStats) -> Void) {
+    init(
+        onStats: @escaping @Sendable (LiveFrameStats) -> Void,
+        onFrame: @escaping @Sendable (CVPixelBuffer) -> Void
+    ) {
         self.onStats = onStats
+        self.onFrame = onFrame
     }
 
     func latestBuffer() -> CVPixelBuffer? {
@@ -69,6 +74,8 @@ private final class SampleBufferReceiver: NSObject, AVCaptureVideoDataOutputSamp
         }
         lock.unlock()
 
+        onFrame(pixelBuffer)
+
         if shouldReport {
             let stats = LiveFrameStats(
                 width: width,
@@ -94,6 +101,8 @@ final class CameraManager: ObservableObject {
     private nonisolated(unsafe) let videoOutput = AVCaptureVideoDataOutput()
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var sampleReceiver: SampleBufferReceiver!
+    private var stitcher: SensorMapStitcher!
+    private var sweepTask: Task<Void, Never>?
 
     // Active AVFoundation references (mutated on sessionQueue only)
     private nonisolated(unsafe) var currentInput: AVCaptureDeviceInput?
@@ -122,6 +131,13 @@ final class CameraManager: ObservableObject {
     @Published var showAllPixelFormats = false
     @Published var autoHideHUD = false
     @Published var lockCenterStageOff = true
+    @Published var showSensorMap = false
+    @Published var sensorMap = SensorMapSnapshot()
+    @Published var sensorMapExcludePeople = true {
+        didSet {
+            stitcher?.setExcludePeople(sensorMapExcludePeople)
+        }
+    }
 
     private var didOverrideCenterStageMode = false
     private var effectsTimer: Timer?
@@ -129,12 +145,23 @@ final class CameraManager: ObservableObject {
     private var notificationTokens: [NSObjectProtocol] = []
 
     init() {
-        sampleReceiver = SampleBufferReceiver { [weak self] stats in
+        let mapStitcher = SensorMapStitcher { [weak self] snap in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.liveStats = stats
+                self?.sensorMap = snap
             }
         }
+        self.stitcher = mapStitcher
+        sampleReceiver = SampleBufferReceiver(
+            onStats: { [weak self] stats in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.liveStats = stats
+                }
+            },
+            onFrame: { buffer in
+                mapStitcher.ingestFrame(buffer)
+            }
+        )
         setupObservers()
         startEffectsPolling()
     }
@@ -720,6 +747,156 @@ final class CameraManager: ObservableObject {
             try? await Task.sleep(for: .seconds(2.4))
             if !Task.isCancelled {
                 self?.toastMessage = nil
+            }
+        }
+    }
+
+    // MARK: - Sensor Map Reconstruction (Public Center Stage Pan & Format Sweep)
+
+    func startCenterStagePanMap() {
+        sweepTask?.cancel()
+        showSensorMap = true
+        stitcher.setExcludePeople(sensorMapExcludePeople)
+        // Enable Center Stage so macOS pans/zooms across its hidden sensor buffer as the user moves
+        applyCenterStageAppLock(enabled: true, silent: true)
+        stitcher.setActive(true, sweeping: false)
+        showToast("Center Stage ON — slowly move left, right, up, down & back")
+    }
+
+    func stopSensorMap() {
+        sweepTask?.cancel()
+        stitcher.clearPendingFootprint()
+        stitcher.setActive(false, sweeping: false)
+        applyCenterStageAppLock(enabled: false, silent: true)
+        showToast("Sensor mapping paused — Center Stage locked off")
+    }
+
+    func resetSensorMap() {
+        sweepTask?.cancel()
+        stitcher.reset()
+    }
+
+    func runFormatSweep() {
+        guard !allFormats.isEmpty else {
+            showToast("No camera formats available")
+            return
+        }
+        sweepTask?.cancel()
+        showSensorMap = true
+        stitcher.setExcludePeople(sensorMapExcludePeople)
+        stitcher.reset()
+        stitcher.setActive(false, sweeping: true)
+
+        // Pick largest format per distinct aspect ratio (skip tiny thumbnails if larger ones exist)
+        var bestByAspect: [String: CameraFormatInfo] = [:]
+        for fmt in allFormats {
+            if let existing = bestByAspect[fmt.aspectLabel] {
+                if fmt.pixelArea > existing.pixelArea || (fmt.pixelArea == existing.pixelArea && fmt.maxFPS > existing.maxFPS) {
+                    bestByAspect[fmt.aspectLabel] = fmt
+                }
+            } else {
+                bestByAspect[fmt.aspectLabel] = fmt
+            }
+        }
+        var sweepList = Array(bestByAspect.values)
+        let largeOnly = sweepList.filter { $0.pixelArea >= 700_000 }
+        if !largeOnly.isEmpty { sweepList = largeOnly }
+        sweepList.sort { $0.pixelArea > $1.pixelArea }
+
+        // Keep Center Stage OFF during static format sweep so footprints reflect each mode directly
+        applyCenterStageAppLock(enabled: false, silent: true)
+
+        sweepTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var captured = 0
+
+            for (index, fmt) in sweepList.enumerated() {
+                if Task.isCancelled { break }
+                self.selectFormat(fmt)
+                // Let ISP settle and deliver clean frames at the new resolution
+                try? await Task.sleep(for: .milliseconds(1100))
+                if Task.isCancelled { break }
+
+                let label = "\(fmt.resolutionLabel) (\(fmt.aspectLabel))"
+                let ok = await self.captureFootprintAsync(id: fmt.id, label: label, colorIndex: index)
+                if ok { captured += 1 }
+            }
+
+            self.stitcher.setActive(false, sweeping: false)
+            if let maxFmt = self.maxAreaFormat {
+                self.selectFormat(maxFmt)
+            }
+            if !Task.isCancelled {
+                self.showToast("Swept \(captured)/\(sweepList.count) formats — now try Pan Map (CS On)!")
+            }
+        }
+    }
+
+    private func captureFootprintAsync(id: String, label: String, colorIndex: Int) async -> Bool {
+        final class OnceBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            func claim() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if done { return false }
+                done = true
+                return true
+            }
+        }
+        return await withCheckedContinuation { continuation in
+            let once = OnceBox()
+            let finish: @Sendable (Bool) -> Void = { ok in
+                if once.claim() {
+                    continuation.resume(returning: ok)
+                }
+            }
+
+            self.stitcher.captureFootprint(id: id, label: label, colorIndex: colorIndex) { ok in
+                finish(ok)
+            }
+
+            Task {
+                try? await Task.sleep(for: .seconds(3.0))
+                finish(false)
+            }
+        }
+    }
+
+    func saveSensorMapPNG() {
+        guard let cgImage = stitcher.currentMapCGImage() else {
+            showToast("No sensor map yet")
+            return
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let stamp = formatter.string(from: Date())
+        let suggestedName = "FullViewCam_SensorMap_\(cgImage.width)x\(cgImage.height)_\(stamp).png"
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = suggestedName
+        panel.canCreateDirectories = true
+        panel.title = "Save Reconstructed Sensor Map"
+
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            let bitmap = NSBitmapImageRep(cgImage: cgImage)
+            guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
+                Task { @MainActor [weak self] in
+                    self?.showToast("Failed to encode map PNG")
+                }
+                return
+            }
+            do {
+                try pngData.write(to: url)
+                Task { @MainActor [weak self] in
+                    self?.showToast("Saved \(cgImage.width)×\(cgImage.height) sensor map")
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.showToast("Save failed: \(error.localizedDescription)")
+                }
             }
         }
     }
